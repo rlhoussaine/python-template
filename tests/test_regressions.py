@@ -58,7 +58,7 @@ def test_answers_file_enables_copier_update(generate: Generate) -> None:
     assert "python_versions" not in answers  # computed values are not stored
 
 
-def test_publication_is_chained_to_release_please(generate: Generate) -> None:
+def test_github_release_is_triggered_by_version_tags(generate: Generate) -> None:
     project = generate(publish_package=True)
     workflows = {p.name: _yaml(p) for p in (project / ".github/workflows").glob("*.yml")}
 
@@ -66,10 +66,13 @@ def test_publication_is_chained_to_release_please(generate: Generate) -> None:
     for name, wf in workflows.items():
         assert "release" not in wf[True], f"{name} relies on an `on: release` trigger"
 
-    jobs = workflows["release.yml"]["jobs"]
-    assert jobs["release-please"]["outputs"]["release_created"]
-    assert jobs["build"]["needs"] == "release-please"
-    assert jobs["build"]["if"] == "needs.release-please.outputs.release_created == 'true'"
+    release = workflows["release.yml"]
+    assert release[True] == {"push": {"tags": ["v[0-9]+.[0-9]+.[0-9]+*"]}}
+    jobs = release["jobs"]
+    assert set(jobs) == {"build", "publish"}
+    steps = "\n".join(step.get("run", "") for step in jobs["build"]["steps"])
+    assert 'test "v$(uv version --short)" = "$TAG"' in steps
+    assert "gh release create" in steps
     assert jobs["publish"]["needs"] == "build"
     assert jobs["publish"]["permissions"] == {"id-token": "write"}
 
@@ -126,6 +129,8 @@ def test_pre_commit_python_hooks_use_the_locked_environment(generate: Generate) 
     entries = {hook["id"]: hook["entry"] for hook in local}
     for hook_id in ("ruff-check", "ruff-format", "ty", "pip-audit", "commitizen"):
         assert entries[hook_id].startswith("uv run "), hook_id
+    # `system` is deprecated in favour of `unsupported` (pre-commit >= 4.4, prek).
+    assert {hook["language"] for hook in local} == {"unsupported"}
     remote = {r["repo"] for r in config["repos"]}
     assert not {r for r in remote if "ruff" in r or "pip-audit" in r or "commitizen" in r}
     assert set(config["default_install_hook_types"]) == {"pre-commit", "commit-msg", "pre-push"}
@@ -194,24 +199,91 @@ def test_toolchain_is_pinned(generate: Generate) -> None:
 
 def test_pytest_is_strict(generate: Generate) -> None:
     pyproject = _toml(generate() / "pyproject.toml")
-    pytest_cfg = pyproject["tool"]["pytest"]["ini_options"]
-    assert pytest_cfg["xfail_strict"] is True
+    pytest_cfg = pyproject["tool"]["pytest"]
+    assert "ini_options" not in pytest_cfg  # native TOML configuration (pytest 9)
+    assert pytest_cfg["strict"] is True
     assert pytest_cfg["filterwarnings"] == ["error"]
-    assert "--strict-markers" in pytest_cfg["addopts"]
+    assert "--import-mode=importlib" in pytest_cfg["addopts"]
     assert pyproject["tool"]["coverage"]["run"]["branch"] is True
 
 
-def test_release_please_keeps_uv_lock_in_sync(generate: Generate) -> None:
-    project = generate(project_name="My-Great Project")
-    config = json.loads((project / "release-please-config.json").read_text())
-    extra = config["packages"]["."]["extra-files"]
-    assert extra == [
-        {
-            "type": "toml",
-            "path": "uv.lock",
-            "jsonpath": "$.package[?(@.name.value=='my-great-project')].version",
-        }
-    ]
+@pytest.mark.parametrize("provider", ["github", "gitlab", "none"])
+def test_single_release_flow_for_every_forge(generate: Generate, provider: str) -> None:
+    project = generate(ci_provider=provider)
+    cz = _toml(project / "pyproject.toml")["tool"]["commitizen"]
+    assert cz["version_provider"] == "uv"  # bumps pyproject.toml and uv.lock
+    assert cz["tag_format"] == "v$version"
+    assert cz["update_changelog_on_bump"] is True
+    assert "bump *args:" in (project / "justfile").read_text()
+    assert "release-please" not in (project / "README.md").read_text()
+    assert "release-please" not in (project / "CHANGELOG.md").read_text()
+
+
+def test_python_versions_have_a_single_source(generate: Generate) -> None:
+    question = _yaml(ROOT / "copier.yml")["python_version"]
+    assert question["default"] in PYTHON_VERSIONS
+    # The computed list (CI matrix, classifiers) covers every offered choice.
+    ci = _yaml(generate(python_version=PYTHON_VERSIONS[0]) / ".github/workflows/ci.yml")
+    assert ci["jobs"]["test"]["strategy"]["matrix"]["python-version"] == PYTHON_VERSIONS
+
+
+def test_uv_build_backend_matches_the_pinned_uv(generate: Generate) -> None:
+    project = generate(use_docker=True, ci_provider="gitlab")
+    build = _toml(project / "pyproject.toml")["build-system"]
+    assert build["build-backend"] == "uv_build"
+    (requirement,) = build["requires"]
+    minor = re.fullmatch(r"uv_build>=(\d+\.\d+),<\d+\.\d+", requirement)
+    assert minor, requirement
+    # Dockerfile and GitLab CI use the same uv release, within that range.
+    docker_uv = re.search(r"astral-sh/uv:(\S+) AS uv", (project / "Dockerfile").read_text())
+    gitlab_uv = _yaml(project / ".gitlab-ci.yml")["variables"]["UV_VERSION"]
+    assert docker_uv
+    assert docker_uv.group(1) == gitlab_uv
+    assert gitlab_uv.startswith(minor.group(1) + ".")
+
+
+def test_dependency_cooldown_everywhere(generate: Generate) -> None:
+    gh = generate(use_docker=True, name="gh")
+    uv = _toml(gh / "pyproject.toml")["tool"]["uv"]
+    assert uv["exclude-newer"] == "7 days"
+    for update in _yaml(gh / ".github/dependabot.yml")["updates"]:
+        assert update["cooldown"] == {"default-days": 7}, update["package-ecosystem"]
+    gl = generate(ci_provider="gitlab", name="gl")
+    assert json.loads((gl / "renovate.json").read_text())["minimumReleaseAge"] == "7 days"
+
+
+@pytest.mark.parametrize("provider", ["github", "gitlab"])
+def test_ty_checks_sources_and_tests(generate: Generate, provider: str) -> None:
+    project = generate(ci_provider=provider)
+    ci = ".github/workflows/ci.yml" if provider == "github" else ".gitlab-ci.yml"
+    for rel in ("justfile", ".pre-commit-config.yaml", ci):
+        text = (project / rel).read_text()
+        assert "ty check" in text, rel
+        assert "ty check src/" not in text, rel
+
+
+@pytest.mark.parametrize(
+    ("license_id", "spdx"),
+    [
+        ("MIT", "MIT"),
+        ("Apache-2.0", "Apache-2.0"),
+        ("GPL-3.0", "GPL-3.0-only"),
+        ("Proprietary", "LicenseRef-Proprietary"),
+    ],
+)
+def test_license_is_a_valid_spdx_expression(generate: Generate, license_id: str, spdx: str) -> None:
+    # The answer keeps its value (so `copier update` still works); only the
+    # rendered metadata uses the non-deprecated SPDX identifier.
+    project = _toml(generate(license=license_id) / "pyproject.toml")["project"]
+    assert project["license"] == spdx
+
+
+def test_docker_images_use_current_debian(generate: Generate) -> None:
+    project = generate(use_docker=True, ci_provider="gitlab")
+    for rel in ("Dockerfile", ".gitlab-ci.yml"):
+        text = (project / rel).read_text()
+        assert "bookworm" not in text, rel
+        assert "trixie" in text, rel
 
 
 # ── Template repository hygiene ──────────────────────────────────────────────

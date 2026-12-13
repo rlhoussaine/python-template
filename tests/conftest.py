@@ -10,11 +10,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from copier import run_copy
 from plumbum import local
 
 ROOT = Path(__file__).resolve().parents[1]
-PYTHON_VERSIONS = ["3.11", "3.12", "3.13", "3.14"]
+# Single source of truth: the choices offered by copier.yml.
+PYTHON_VERSIONS: list[str] = yaml.safe_load((ROOT / "copier.yml").read_text())["python_version"][
+    "choices"
+]
 DEFAULT_DATA: dict[str, Any] = {
     "project_name": "Test Project",
     "author": "CI Bot",

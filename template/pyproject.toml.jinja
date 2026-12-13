@@ -1,6 +1,8 @@
 [build-system]
-requires = ["hatchling>=1.27"]
-build-backend = "hatchling.build"
+# uv's own build backend: zero configuration for the src/ layout.
+# Switch to hatchling only if you need build hooks or a custom layout.
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
 
 [project]
 name = "{{ project_slug }}"
@@ -9,6 +11,9 @@ description = "{{ project_description }}"
 readme = "README.md"
 {% if license == "Proprietary" %}
 license = "LicenseRef-Proprietary"
+{% elif license == "GPL-3.0" %}
+{# "GPL-3.0" is a deprecated SPDX identifier, rejected by uv_build. #}
+license = "GPL-3.0-only"
 {% else %}
 license = "{{ license }}"
 {% endif %}
@@ -54,13 +59,13 @@ dev = [
     "commitizen>=4.19",
     "deptry>=0.25",
     "pip-audit>=2.10",
-    "pre-commit>=4.6",
-    "ruff>=0.16",
-    "ty>=0.0.84",
+    "prek>=0.6",
+    "ruff>=0.17",
+    "ty>=1.0",
 ]
 test = [
     "hypothesis>=6.140",
-    "pytest>=9.0",
+    "pytest>=9.2",
     "pytest-cov>=7.0",
 ]
 {% if use_docs %}
@@ -73,8 +78,12 @@ docs = [
 
 # ─── uv ──────────────────────────────────────────────────────────────────────
 [tool.uv]
-# Oldest uv supporting every command used by this project (incl. CycloneDX export).
-required-version = ">=0.9.11"
+# uv minor versions may contain breaking changes: pin the oldest supported one.
+required-version = ">=0.13"
+# Supply-chain cooldown: ignore releases published less than 7 days ago, so a
+# compromised version can be yanked before it reaches the lockfile. Exempt a
+# package for an urgent security fix with `exclude-newer-package`.
+exclude-newer = "7 days"
 default-groups = ["dev", "test"]
 
 # ─── Ruff ────────────────────────────────────────────────────────────────────
@@ -137,11 +146,12 @@ error-on-warning = true
 known_first_party = ["{{ project_slug }}"]
 
 # ─── Pytest ──────────────────────────────────────────────────────────────────
-[tool.pytest.ini_options]
+[tool.pytest]
 minversion = "9.0"
 testpaths = ["tests"]
-addopts = ["-ra", "--strict-markers", "--strict-config"]
-xfail_strict = true
+addopts = ["-ra", "--import-mode=importlib"]
+# strict_config, strict_markers, strict_parametrization_ids, strict_xfail.
+strict = true
 # Any warning is a defect: fail fast instead of letting it rot.
 filterwarnings = ["error"]
 markers = [
@@ -166,11 +176,9 @@ exclude_also = [
 # ─── Commitizen (Conventional Commits) ───────────────────────────────────────
 [tool.commitizen]
 name = "cz_conventional_commits"
-{% if ci_provider != "github" %}
-# `uv run cz bump` bumps pyproject.toml + uv.lock, updates CHANGELOG.md and
-# creates the `vX.Y.Z` tag{% if ci_provider == "gitlab" %} that triggers the release pipeline{% endif %}.
+# `just bump` bumps pyproject.toml + uv.lock, updates CHANGELOG.md and creates
+# the `vX.Y.Z` tag{% if ci_provider != "none" %}; pushing it triggers the release pipeline{% endif %}.
 version_provider = "uv"
 tag_format = "v$version"
 update_changelog_on_bump = true
 major_version_zero = true
-{% endif %}

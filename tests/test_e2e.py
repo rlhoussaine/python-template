@@ -30,8 +30,8 @@ def _assert_green(project: Path) -> None:
     assert "Required test coverage of 80" in result.stdout
 
 
-# Options that change Python code or dependencies; the others (docker, data,
-# notebooks) only add files, validated statically by test_render.py.
+# Options that change Python code or dependencies; the others (docker, data)
+# only add files, validated statically by test_render.py.
 @pytest.mark.parametrize(
     ("provider", "use_cli", "use_docs"),
     list(itertools.product(("github", "gitlab", "none"), (False, True), (False, True))),
@@ -98,8 +98,9 @@ def test_copier_update_applies_new_answers(generate: Generate) -> None:
     _assert_green(project)
 
 
-def test_commitizen_bump_keeps_lockfile_in_sync(generate: Generate) -> None:
-    project = generate(tasks=True, ci_provider="gitlab")
+@pytest.mark.parametrize("provider", ["github", "gitlab", "none"])
+def test_commitizen_bump_keeps_lockfile_in_sync(generate: Generate, provider: str) -> None:
+    project = generate(tasks=True, ci_provider=provider)
     run(project, "uv", "sync", "--locked", "--all-groups")
     for key, value in {"user.name": "CI", "user.email": "ci@example.com"}.items():
         git(project, "config", key, value)
@@ -112,3 +113,25 @@ def test_commitizen_bump_keeps_lockfile_in_sync(generate: Generate) -> None:
     assert 'version = "0.2.0"' in (project / "pyproject.toml").read_text()
     run(project, "uv", "lock", "--check")
     assert "## v0.2.0" in (project / "CHANGELOG.md").read_text()
+    # What the GitHub release workflow uses as release notes.
+    notes = run(
+        project,
+        "uv",
+        "run",
+        "--locked",
+        "--only-group",
+        "dev",
+        "cz",
+        "changelog",
+        "0.2.0",
+        "--dry-run",
+    ).stdout
+    assert "## v0.2.0" in notes
+    assert run(project, "uv", "version", "--short").stdout.strip() == "0.2.0"
+
+
+def test_git_hooks_pass_on_a_fresh_project(generate: Generate) -> None:
+    project = generate(tasks=True, use_cli=True)
+    run(project, "uv", "sync", "--locked", "--all-groups")
+    git(project, "add", "--all")
+    run(project, "uv", "run", "prek", "run", "--all-files")

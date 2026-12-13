@@ -40,7 +40,7 @@ jobs:
           uv run ruff check --output-format=github src/ tests/
 
       - name: ty
-        run: uv run ty check src/
+        run: uv run ty check
 
       - name: deptry
         run: uv run deptry src/

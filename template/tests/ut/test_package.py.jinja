@@ -42,7 +42,7 @@ def test_configure_logging_is_idempotent() -> None:
 @given(level=st.sampled_from(["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]))
 def test_configure_logging_accepts_level_names(level: str) -> None:
     configure_logging(level)
-    assert logging.getLogger().level == logging.getLevelName(level)
+    assert logging.getLogger().level == logging.getLevelNamesMapping()[level]
 {% if not use_cli %}
 
 
