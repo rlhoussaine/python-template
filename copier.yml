@@ -43,7 +43,7 @@ ci_provider:
   help: "Forge / CI provider"
   default: github
   choices:
-    GitHub (Actions, release-please, Dependabot): github
+    GitHub (Actions, Dependabot): github
     GitLab (GitLab CI, commitizen, Renovate): gitlab
     None: none
 
@@ -57,11 +57,13 @@ repository_namespace:
   help: "User or group owning the repository"
   default: "your-username"
 
+# Keep in sync with `python_versions` below (checked by tests/test_regressions.py).
+# Default follows SPEC 0: Python versions released in the last 3 years.
 python_version:
   type: str
   help: "Minimum Python version"
-  default: "3.12"
-  choices: ["3.11", "3.12", "3.13", "3.14"]
+  default: "3.13"
+  choices: ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
 license:
   type: str
@@ -89,11 +91,6 @@ use_data:
   help: "Include a data/ folder tracked with Git LFS?"
   default: false
 
-use_notebooks:
-  type: bool
-  help: "Include a notebooks/ folder?"
-  default: false
-
 publish_package:
   type: bool
   help: >-
@@ -106,7 +103,7 @@ publish_package:
 
 python_versions:
   type: yaml
-  default: '{{ ["3.11", "3.12", "3.13", "3.14"] | select(">=", python_version) | list | tojson }}'
+  default: '{{ ["3.11", "3.12", "3.13", "3.14", "3.15"] | select(">=", python_version) | list | tojson }}'
   when: false
 
 repository_url:
@@ -126,14 +123,11 @@ _exclude:
   - "{% if not use_docs %}mkdocs.yml{% endif %}"
   - "{% if not use_data %}data{% endif %}"
   - "{% if not use_data %}.gitattributes{% endif %}"
-  - "{% if not use_notebooks %}notebooks{% endif %}"
   - "{% if not use_docker %}Dockerfile{% endif %}"
   - "{% if not use_docker %}.dockerignore{% endif %}"
   - "{% if not use_cli %}src/{{ project_slug }}/cli.py{% endif %}"
   - "{% if not use_cli %}tests/ut/test_cli.py{% endif %}"
   - "{% if ci_provider != 'github' %}.github{% endif %}"
-  - "{% if ci_provider != 'github' %}release-please-config.json{% endif %}"
-  - "{% if ci_provider != 'github' %}.release-please-manifest.json{% endif %}"
   - "{% if ci_provider != 'gitlab' %}.gitlab{% endif %}"
   - "{% if ci_provider != 'gitlab' %}.gitlab-ci.yml{% endif %}"
   - "{% if ci_provider != 'gitlab' %}renovate.json{% endif %}"

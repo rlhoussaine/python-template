@@ -2,7 +2,7 @@
 # copier.yml sets `_subdirectory: template`).
 [project]
 name = "python-template"
-version = "0.3.0"
+version = "0.4.0"
 description = "Copier template for uv-first Python projects."
 requires-python = ">=3.12"
 
@@ -32,11 +32,11 @@ ignore = ["S101", "S603", "S607"]
 [tool.ruff.lint.isort]
 known-first-party = ["conftest"]
 
-[tool.pytest.ini_options]
+[tool.pytest]
 minversion = "9.0"
 testpaths = ["tests"]
-addopts = ["-ra", "--strict-markers", "--strict-config", "-m", "not docker"]
-xfail_strict = true
+addopts = ["-ra", "-m", "not docker"]
+strict = true
 filterwarnings = ["error"]
 markers = [
     "e2e: generate, lock, install and run `just check` + `just test` in the project",

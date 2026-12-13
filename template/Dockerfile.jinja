@@ -1,11 +1,11 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1
 
 # uv is declared as a stage (instead of `COPY --from=<image>`) so that both
 # Dependabot and Renovate can track and bump its version.
-FROM ghcr.io/astral-sh/uv:0.11.8 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.15 AS uv
 
 # ── Builder ──────────────────────────────────────────────────────────────────
-FROM python:{{ python_version }}-slim-bookworm AS builder
+FROM python:{{ python_version }}-slim-trixie AS builder
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 
@@ -40,7 +40,7 @@ ENV PATH="/app/.venv/bin:$PATH"
 ENTRYPOINT ["/bin/bash"]
 
 # ── Prod (no uv, no sources, non-root) ───────────────────────────────────────
-FROM python:{{ python_version }}-slim-bookworm AS prod
+FROM python:{{ python_version }}-slim-trixie AS prod
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \

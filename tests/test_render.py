@@ -14,7 +14,7 @@ import yaml
 
 from conftest import Generate
 
-BOOL_OPTIONS = ("use_docker", "use_cli", "use_docs", "use_data", "use_notebooks")
+BOOL_OPTIONS = ("use_docker", "use_cli", "use_docs", "use_data")
 
 
 def _combinations() -> list[Any]:
@@ -62,10 +62,14 @@ def test_every_combination_renders_valid_files(generate: Generate, data: dict[st
         "mkdocs.yml": data["use_docs"],
         ".gitattributes": data["use_data"],
         "data/.gitkeep": data["use_data"],
-        "notebooks/.gitkeep": data["use_notebooks"],
         ".github/workflows/ci.yml": data["ci_provider"] == "github",
         ".gitlab-ci.yml": data["ci_provider"] == "gitlab",
         "renovate.json": data["ci_provider"] == "gitlab",
+        # Removed in v0.4.0: a single commitizen release flow, no Scorecard.
+        "release-please-config.json": False,
+        ".release-please-manifest.json": False,
+        ".github/workflows/scorecard.yml": False,
+        "notebooks": False,
     }
     for rel, present in expected.items():
         assert (project / rel).exists() is present, rel

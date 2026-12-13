@@ -13,7 +13,7 @@ follow this project's conventions.
 
 - Formatter: **Ruff** (`uv run ruff format`)
 - Linter: **Ruff** (`uv run ruff check`)
-- Type checker: **ty** (`uv run ty check src/`)
+- Type checker: **ty** (`uv run ty check`, sources and tests)
 - Line length: 100 characters
 - All public functions must have type hints and docstrings
 - Never use `print()`: get a logger with `logging.getLogger(__name__)` and use
@@ -22,7 +22,8 @@ follow this project's conventions.
 
 ## Git conventions
 
-This project follows **Conventional Commits** (enforced by a commit-msg hook):
+This project follows **Conventional Commits** (enforced by a commit-msg hook
+managed by prek). Versions are bumped with `just bump` (commitizen), never by hand:
 - `feat:` new feature
 - `fix:` bug fix
 - `docs:` documentation only
@@ -38,6 +39,9 @@ This project follows **Conventional Commits** (enforced by a commit-msg hook):
 - Add a dev dependency: `uv add --group dev <package>` (tests: `--group test`)
 - Do not edit `pyproject.toml` by hand for dependency entries, and always
   commit `uv.lock`
+- Releases younger than 7 days are ignored (`exclude-newer` cooldown): do not
+  remove it to get a brand-new version; exempt one package with
+  `exclude-newer-package` only for an urgent security fix
 
 ## Tests
 

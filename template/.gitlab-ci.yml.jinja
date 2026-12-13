@@ -23,14 +23,14 @@ stages:
 variables:
   # Point UV_IMAGE to an internal mirror if ghcr.io is not reachable.
   UV_IMAGE: ghcr.io/astral-sh/uv
-  UV_VERSION: "0.11.8"
+  UV_VERSION: "0.13.15"
   PYTHON_VERSION: "{{ python_version }}"
   UV_CACHE_DIR: $CI_PROJECT_DIR/.uv-cache
   UV_LINK_MODE: copy
   UV_PYTHON_DOWNLOADS: never
 
 .uv:
-  image: $UV_IMAGE:$UV_VERSION-python$PYTHON_VERSION-bookworm-slim
+  image: $UV_IMAGE:$UV_VERSION-python$PYTHON_VERSION-trixie-slim
   variables:
     # Use the image interpreter (overrides .python-version in the matrix).
     UV_PYTHON: $PYTHON_VERSION
@@ -58,7 +58,7 @@ quality:
     # Code Quality report for the MR widget, then the actual gate.
     - uv run ruff check --exit-zero --output-format=gitlab --output-file=gl-code-quality-report.json src/ tests/
     - uv run ruff check src/ tests/
-    - uv run ty check src/
+    - uv run ty check
     - uv run deptry src/
   artifacts:
     when: always

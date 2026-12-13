@@ -36,15 +36,13 @@ This project uses [Just](https://github.com/casey/just) as the task runner
 
 ```bash
 just              # list all available commands
-just install      # install all dependencies + git hooks
+just install      # install all dependencies + git hooks (prek)
 just test         # run tests with the coverage gate
 just lint         # format + lint with auto-fix, then type-check
 just check        # verify without modifying (CI equivalent)
 just audit        # dependency security audit
 just build        # sdist + wheel + CycloneDX SBOM
-{% if ci_provider != "github" %}
 just bump         # bump version, update CHANGELOG.md and tag (commitizen)
-{% endif %}
 ```
 
 Without Just, equivalent commands:
@@ -54,7 +52,7 @@ uv sync --all-groups                 # install
 uv run pytest --cov                  # test
 uv run ruff format src/ tests/       # format
 uv run ruff check --fix src/ tests/  # lint
-uv run ty check src/                 # type-check
+uv run ty check                      # type-check (sources and tests)
 uv run pip-audit --skip-editable     # audit
 ```
 
@@ -62,19 +60,30 @@ Logging is configured once by the entry point
 (`{{ project_slug }}.logging_config.configure_logging`); library code only uses
 `logging.getLogger(__name__)`.
 
+Dependency resolution ignores releases younger than 7 days
+(`exclude-newer = "7 days"` in `pyproject.toml`): a compromised version is
+usually yanked before it can reach `uv.lock`. For an urgent security fix,
+exempt that package only with
+[`exclude-newer-package`](https://docs.astral.sh/uv/reference/settings/#exclude-newer-package).
+
 ## Releasing
 
-{% if ci_provider == "github" %}
-Releases are automated by [release-please](https://github.com/googleapis/release-please)
-from Conventional Commits: merging the release PR bumps `pyproject.toml` and
-`uv.lock`, updates `CHANGELOG.md`, tags `vX.Y.Z` and creates the GitHub release.
-The same workflow (`release.yml`) then builds the distributions, generates a
-CycloneDX SBOM (`sbom.cdx.json`) and a build provenance attestation, and attaches
-them to the release.
+Versions come from Conventional Commits, with
+[commitizen](https://commitizen-tools.github.io/commitizen/):
 
-> Pull requests opened by release-please with the default `GITHUB_TOKEN` do not
-> trigger CI. Use a GitHub App or fine-grained token (`token:` input) if CI must
-> run on release PRs.
+```bash
+just bump                    # bump pyproject.toml + uv.lock, update CHANGELOG.md, tag vX.Y.Z
+{% if ci_provider != "none" %}
+git push --follow-tags       # the tag triggers the release pipeline
+{% else %}
+just build                   # dist/ + sbom.cdx.json
+{% endif %}
+```
+{% if ci_provider == "github" %}
+
+The `release.yml` workflow builds the distributions, generates a CycloneDX SBOM
+(`sbom.cdx.json`) and a build provenance attestation, and creates the GitHub
+release with the matching `CHANGELOG.md` section as notes.
 {% if publish_package %}
 
 ### Publishing to PyPI
@@ -88,10 +97,6 @@ token to manage. One-time setup:
 2. In GitHub, create the `pypi` environment: Settings → Environments.
 {% endif %}
 {% elif ci_provider == "gitlab" %}
-```bash
-just bump                    # commitizen: bump pyproject.toml + uv.lock, CHANGELOG.md, tag vX.Y.Z
-git push --follow-tags
-```
 
 The tag pipeline builds the distributions, generates a CycloneDX SBOM
 (`sbom.cdx.json`){% if publish_package %}, publishes the package to the project
@@ -105,11 +110,6 @@ Install from the registry:
 uv add {{ project_slug }} --index gitlab=https://{{ repository_host }}/api/v4/projects/<project-id>/packages/pypi/simple
 ```
 {% endif %}
-{% else %}
-```bash
-just bump    # commitizen: bump pyproject.toml + uv.lock, CHANGELOG.md, tag vX.Y.Z
-just build   # dist/ + sbom.cdx.json
-```
 {% endif %}
 {% if use_docker %}
 
